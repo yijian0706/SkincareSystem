@@ -1,7 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { createServer } from 'node:http';
 import createApi from './api.js';
-import { PRODUCTS, sqlite } from './demo.js';
+import { PRODUCTS, sqlite, visit } from './demo.js';
 
 test('shop API', async (t) => {
   const db = sqlite();
@@ -61,4 +62,21 @@ test('shop API', async (t) => {
   assert.equal((await call(`/admin/orders/${(await call('/orders', null, cat)).at(-1).id}`, { status: 'Cancelled' }, ben, 'PUT')).code, 400);
   assert.equal(await stock(4), before + 4);
   assert.equal((await call('/admin/products', { name: 'X', price: -1, stock: 1 }, ben)).code, 400);
+});
+
+test('every demo visitor has their own data', async (t) => {
+  const server = createServer(visit).listen(0);
+  t.after(() => server.close());
+  const call = async (path, { cookie = '', token, body } = {}) => {
+    const r = await fetch(`http://localhost:${server.address().port}/api${path}`, { method: body ? 'POST' : 'GET', headers: { 'Content-Type': 'application/json', cookie, Authorization: `Bearer ${token}` }, body: body && JSON.stringify(body) });
+    return { code: r.status, cookie: r.headers.get('set-cookie')?.split(';')[0], data: await r.json() };
+  };
+  const account = { username: 'Amy', email: 'amy@example.com', password: 'long enough' };
+  const one = await call('/register', { body: account }), two = await call('/login', { body: { email: 'admin@example.com', password: 'demo-only' } });
+  assert.deepEqual([one.code, two.code], [200, 200]);
+  assert.notEqual(one.cookie, two.cookie);
+  assert.equal((await call('/login', { cookie: one.cookie, body: account })).code, 200);
+  assert.equal((await call('/login', { cookie: two.cookie, body: account })).code, 401);
+  assert.equal((await call('/admin/users', { cookie: two.cookie, token: two.data.token })).code, 200);
+  assert.equal((await call('/admin/users', { cookie: one.cookie, token: two.data.token })).code, 401);
 });

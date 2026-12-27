@@ -14,6 +14,10 @@ npm run demo
 
 Open http://localhost:8082. Sign in as `aina@example.com` (customer) or `admin@example.com` (admin), password `demo-only`. The demo keeps everything in memory and forgets it when you stop it.
 
+## Put the demo online
+
+Import the repository in Vercel and deploy, `vercel.json` does the rest. No database and no environment variables. Every visitor gets their own copy of the sample data, cleared when the server goes quiet.
+
 ## Run it on MySQL
 
 1. Load `schema.sql` into an empty database.

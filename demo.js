@@ -1,7 +1,7 @@
 // The same shop on an in-memory SQLite database with sample orders, so it runs without MySQL.
 import { DatabaseSync } from 'node:sqlite';
 import { readFileSync } from 'node:fs';
-import { randomBytes } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import bcrypt from 'bcrypt';
 import createApi from './api.js';
 
@@ -46,6 +46,20 @@ async function seed({ query }) {
     const { insertId } = await query('INSERT INTO orders (user_id, full_name, address, total_amount, status, created_at) VALUES (?, ?, ?, ?, ?, ?)', [user, people[user - 1][0], '12 Jalan Contoh, Johor Bahru, 80000', total, status, new Date(Date.now() - days * 864e5)]);
     for (const [p, n] of items) await query('INSERT INTO order_items (order_id, product_id, product_name, price, quantity) VALUES (?, ?, ?, ?, ?)', [insertId, p, PRODUCTS[p - 1][0], PRODUCTS[p - 1][3], n]);
   }
+}
+
+// Online, every visitor gets a shop of their own, found by a cookie, so nobody sees what someone else typed.
+// shortcut: kept in one server's memory, so it starts over after a quiet spell; run server.js on MySQL to keep the data.
+const visitors = new Map();
+export async function visit(req, res) {
+  let id = /(?:^|; )visitor=([\w-]{36})(?:;|$)/.exec(req.headers.cookie)?.[1];
+  if (!id) res.setHeader('Set-Cookie', `visitor=${id = randomUUID()}; Path=/; HttpOnly; Secure; SameSite=Lax`);
+  if (!visitors.has(id)) {
+    if (visitors.size >= 200) visitors.delete(visitors.keys().next().value);
+    const db = sqlite();
+    visitors.set(id, seed(db).then(() => createApi({ ...db, secret: id })));
+  }
+  (await visitors.get(id))(req, res);
 }
 
 if (import.meta.main) {

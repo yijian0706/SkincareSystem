@@ -6,19 +6,25 @@ export default function Door({ next, join }) {
   const go = useNavigate()
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
-  async function submit(e) {
-    e.preventDefault()
+  async function enter(path, form, to = next) {
     setBusy(true); setError('')
     try {
-      signIn(await api(join ? '/register' : '/login', Object.fromEntries(new FormData(e.currentTarget))))
-      go(next)
+      signIn(await api(path, form))
+      go(to)
     } catch (err) { setError(err.message); setBusy(false) }
   }
+  const submit = (e) => { e.preventDefault(); enter(join ? '/register' : '/login', Object.fromEntries(new FormData(e.currentTarget))) }
+  const sample = (email, to) => enter('/login', { email, password: 'demo-only' }, to)
   return (
     <main className="product door">
       <img src="/shots/serum.webp" alt="" width="1100" height="1100" />
       <form onSubmit={submit}>
         <h1>{join ? 'Create an account' : next === '/checkout' ? 'Sign in to check out' : 'Welcome back'}</h1>
+        {import.meta.env.VITE_DEMO && <div className="demo">
+          <p>This is a demo with sample orders. Only you see what you type here, and it is cleared after a while.</p>
+          <button type="button" className="button plain" disabled={busy} onClick={() => sample('aina@example.com')}>Enter as a customer</button>
+          <button type="button" className="button plain" disabled={busy} onClick={() => sample('admin@example.com', '/admin')}>Enter as the owner</button>
+        </div>}
         {join && <label>Name<input name="username" autoComplete="name" required maxLength={80} /></label>}
         <label>Email<input name="email" type="email" autoComplete="email" required maxLength={190} /></label>
         <label>Password<input name="password" type="password" autoComplete={join ? 'new-password' : 'current-password'} minLength={join ? 8 : undefined} required /></label>

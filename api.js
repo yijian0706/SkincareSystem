@@ -21,14 +21,16 @@ export default function createApi({ query, transaction, secret, now = () => new 
   const api = express.Router();
   api.use(express.json());
 
-  const signedIn = (req, res, next) => {
-    try { req.user = jwt.verify((req.headers.authorization || '').split(' ')[1], secret); } catch { throw new Refused('Please sign in again.', 401); }
+  // The account is read from the database each time, so removing it or its role works at once.
+  const signedIn = async (req, res, next) => {
+    let id;
+    try { ({ id } = jwt.verify((req.headers.authorization || '').split(' ')[1], secret)); } catch { throw new Refused('Please sign in again.', 401); }
+    [req.user] = await query('SELECT id, role FROM users WHERE id = ?', [id]);
+    if (!req.user) throw new Refused('Please sign in again.', 401);
     next();
   };
-  // The role is read from the database each time, so taking it away works at once.
-  const admin = [signedIn, async (req, res, next) => {
-    const [user] = await query('SELECT role FROM users WHERE id = ?', [req.user.id]);
-    if (user?.role !== 'admin') throw new Refused('Only admins can see this.', 403);
+  const admin = [signedIn, (req, res, next) => {
+    if (req.user.role !== 'admin') throw new Refused('Only admins can see this.', 403);
     next();
   }];
   const session = ({ id, username, address, role }) => ({ token: jwt.sign({ id }, secret, { expiresIn: '7d' }), user: { username, address, role } });

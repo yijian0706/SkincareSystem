@@ -73,6 +73,8 @@ input::placeholder { color: var(--soft); opacity: 1 }
 .product > nav a:hover { translate: 0 -.5rem }
 .product > form { width: 100%; justify-items: stretch; max-width: 26rem }
 .door { flex: 1 }
+.demo { display: flex; flex-wrap: wrap; gap: .75rem }
+.demo p { flex-basis: 100% }
 .stepper { display: inline-flex; align-items: center; border-radius: 9rem; background: var(--well) }
 .stepper button { width: 3rem; height: 3.25rem; padding: .875rem; border-radius: 9rem }
 .stepper button:hover { background: #d3cbc9 }
