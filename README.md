@@ -16,7 +16,7 @@ Open http://localhost:8082. Sign in as `aina@example.com` (customer) or `admin@e
 
 ## Put the demo online
 
-Import the repository in Vercel and deploy, `vercel.json` does the rest. No database and no environment variables. Every visitor gets their own copy of the sample data, cleared when the server goes quiet.
+Import the repository in Vercel and deploy, `vercel.json` does the rest. No database and no environment variables. Every visitor gets their own copy of the sample data, cleared after a day.
 
 ## Run it on MySQL
 

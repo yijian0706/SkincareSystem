@@ -3,6 +3,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { readFileSync } from 'node:fs';
 import { randomBytes, randomUUID } from 'node:crypto';
 import bcrypt from 'bcrypt';
+import { getCache } from '@vercel/functions';
 import createApi from './api.js';
 
 export function sqlite() {
@@ -35,8 +36,9 @@ export const PRODUCTS = [
   ['Sun cream', 'Morning', 'The step that matters most and the one people skip. Two finger lengths, and again at noon if you are outside.', 84, 40, '/shots/spf.webp'],
 ];
 
+let sample;
 async function seed({ query }) {
-  const password = await bcrypt.hash('demo-only', 10);
+  const password = await (sample ??= bcrypt.hash('demo-only', 10));
   for (const p of PRODUCTS) await query('INSERT INTO products (name, category, description, price, stock, image_url) VALUES (?, ?, ?, ?, ?, ?)', p);
   const people = [['Yi Jian', 'admin@example.com', 'admin'], ['Aina Rahman', 'aina@example.com', 'customer'], ['Mei Ling Tan', 'meiling@example.com', 'customer'], ['Priya Nair', 'priya@example.com', 'customer']];
   for (const [name, email, role] of people) await query('INSERT INTO users (username, email, password, address, role) VALUES (?, ?, ?, ?, ?)', [name, email, password, '12 Jalan Contoh', role]);
@@ -49,17 +51,29 @@ async function seed({ query }) {
 }
 
 // Online, every visitor gets a shop of their own, found by a cookie, so nobody sees what someone else typed.
-// shortcut: kept in one server's memory, so it starts over after a quiet spell; run server.js on MySQL to keep the data.
-const visitors = new Map();
+// Vercel runs several servers at once, so the rows travel through its shared cache and are gone after a day.
+// shortcut: two writes by one visitor in the same instant can lose one; run server.js on MySQL for real use.
+const TABLES = ['users', 'products', 'orders', 'order_items'];
 export async function visit(req, res) {
   let id = /(?:^|; )visitor=([\w-]{36})(?:;|$)/.exec(req.headers.cookie)?.[1];
   if (!id) res.setHeader('Set-Cookie', `visitor=${id = randomUUID()}; Path=/; HttpOnly; Secure; SameSite=Lax`);
-  if (!visitors.has(id)) {
-    if (visitors.size >= 200) visitors.delete(visitors.keys().next().value);
-    const db = sqlite();
-    visitors.set(id, seed(db).then(() => createApi({ ...db, secret: id })));
+  const cache = getCache(), db = sqlite();
+  const saved = await cache.get(id);
+  if (saved) {
+    for (const [i, rows] of saved.entries()) for (const row of rows) {
+      const names = Object.keys(row);
+      await db.query(`INSERT INTO ${TABLES[i]} (${names}) VALUES (${names.map(() => '?')})`, Object.values(row));
+    }
+  } else await seed(db);
+  // The answer waits until a change is stored, so the next request sees it wherever it lands.
+  if (req.method !== 'GET') {
+    const end = res.end;
+    res.end = (...args) => {
+      Promise.all(TABLES.map((t) => db.query(`SELECT * FROM ${t}`))).then((rows) => cache.set(id, rows, { ttl: 86400 })).catch(console.error).finally(() => end.apply(res, args));
+      return res;
+    };
   }
-  (await visitors.get(id))(req, res);
+  createApi({ ...db, secret: id })(req, res);
 }
 
 if (import.meta.main) {
