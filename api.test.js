@@ -64,19 +64,25 @@ test('shop API', async (t) => {
   assert.equal((await call('/admin/products', { name: 'X', price: -1, stock: 1 }, ben)).code, 400);
 });
 
-test('every demo visitor has their own data', async (t) => {
+test('the online demo keeps its data with the visitor', async (t) => {
   const server = createServer(visit).listen(0);
   t.after(() => server.close());
-  const call = async (path, { cookie = '', token, body } = {}) => {
-    const r = await fetch(`http://localhost:${server.address().port}/api${path}`, { method: body ? 'POST' : 'GET', headers: { 'Content-Type': 'application/json', cookie, Authorization: `Bearer ${token}` }, body: body && JSON.stringify(body) });
-    return { code: r.status, cookie: r.headers.get('set-cookie')?.split(';')[0], data: await r.json() };
+  const call = async (path, { saved, token, body, raw } = {}) => {
+    const r = await fetch(`http://localhost:${server.address().port}/api/demo`, { method: 'POST', headers: { Authorization: `Bearer ${token}` }, body: raw ?? JSON.stringify({ path, method: body ? 'POST' : 'GET', body, saved }) });
+    return { code: r.status, ...(await r.json()) };
   };
   const account = { username: 'Amy', email: 'amy@example.com', password: 'long enough' };
-  const one = await call('/register', { body: account }), two = await call('/login', { body: { email: 'admin@example.com', password: 'demo-only' } });
-  assert.deepEqual([one.code, two.code], [200, 200]);
-  assert.notEqual(one.cookie, two.cookie);
-  assert.equal((await call('/login', { cookie: one.cookie, body: account })).code, 200);
-  assert.equal((await call('/login', { cookie: two.cookie, body: account })).code, 401);
-  assert.equal((await call('/admin/users', { cookie: two.cookie, token: two.data.token })).code, 200);
-  assert.equal((await call('/admin/users', { cookie: one.cookie, token: two.data.token })).code, 401);
+  const { saved } = await call('/register', { body: account });
+  assert.equal((await call('/login', { saved, body: account })).code, 200);
+  assert.equal((await call('/login', { body: account })).code, 401);
+  const admin = await call('/login', { saved, body: { email: 'admin@example.com', password: 'demo-only' } }), token = admin.data.token;
+  assert.match(JSON.stringify((await call('/admin/users', { saved, token })).data), /Amy/);
+  assert.doesNotMatch(JSON.stringify((await call('/admin/users', { token })).data), /Amy/);
+
+  // yesterday's data, odd column names, slow password hashes and nonsense all start over or are refused
+  const spoil = (change) => { const s = structuredClone(saved); change(s); return s; };
+  for (const s of [spoil((x) => { x.day = 'Mon Jan 05 2026'; }), spoil((x) => { x.rows[0][0]['id) VALUES (9) --'] = 1; }), spoil((x) => { x.rows[0][0].password = '$2b$31$'; })]) {
+    assert.equal((await call('/login', { saved: s, body: account })).code, 401);
+  }
+  assert.equal((await call('', { raw: 'nonsense' })).code, 400);
 });

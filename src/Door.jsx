@@ -21,7 +21,7 @@ export default function Door({ next, join }) {
       <form onSubmit={submit}>
         <h1>{join ? 'Create an account' : next === '/checkout' ? 'Sign in to check out' : 'Welcome back'}</h1>
         {import.meta.env.VITE_DEMO && <div className="demo">
-          <p>This is a demo with sample orders. Only you see what you type here, and it is cleared after a day.</p>
+          <p>This is a demo with sample orders. What you type is kept only in this browser and starts over each day.</p>
           <button type="button" className="button plain" disabled={busy} onClick={() => sample('aina@example.com')}>Enter as a customer</button>
           <button type="button" className="button plain" disabled={busy} onClick={() => sample('admin@example.com', '/admin')}>Enter as the owner</button>
         </div>}

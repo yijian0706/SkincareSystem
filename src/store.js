@@ -23,8 +23,14 @@ export const emptyBag = () => write('lumiere-bag', null)
 
 // Resolves to the body, or throws an Error whose message can be shown as it is.
 export async function api(path, body, method = body ? 'POST' : 'GET') {
-  const res = await fetch(`/api${path}`, { method, headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${read('lumiere-session')?.token}` }, body: body && JSON.stringify(body) }).catch(() => null)
-  const data = await res?.json().catch(() => null)
+  const demo = import.meta.env.VITE_DEMO // online demo: this browser keeps the whole shop, see visit() in demo.js
+  const send = demo ? { path, method, body, saved: read('lumiere-demo') } : body
+  const res = await fetch(demo ? '/api/demo' : `/api${path}`, { method: demo ? 'POST' : method, headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${read('lumiere-session')?.token}` }, body: send && JSON.stringify(send) }).catch(() => null)
+  let data = await res?.json().catch(() => null)
+  if (demo && data) {
+    if (data.saved) write('lumiere-demo', data.saved)
+    data = data.data
+  }
   if (!data) throw new Error('No connection to the shop. Check your internet and try again.')
   if (res.status === 401 && path !== '/login') signOut()
   if (!res.ok) throw new Error(data.message)

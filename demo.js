@@ -1,9 +1,8 @@
 // The same shop on an in-memory SQLite database with sample orders, so it runs without MySQL.
 import { DatabaseSync } from 'node:sqlite';
 import { readFileSync } from 'node:fs';
-import { randomBytes, randomUUID } from 'node:crypto';
+import { randomBytes } from 'node:crypto';
 import bcrypt from 'bcrypt';
-import { getCache } from '@vercel/functions';
 import createApi from './api.js';
 
 export function sqlite() {
@@ -50,30 +49,42 @@ async function seed({ query }) {
   }
 }
 
-// Online, every visitor gets a shop of their own, found by a cookie, so nobody sees what someone else typed.
-// Vercel runs several servers at once, so the rows travel through its shared cache and are gone after a day.
-// shortcut: two writes by one visitor in the same instant can lose one; run server.js on MySQL for real use.
+// Online, the rows live in the visitor's own browser and come along with every request. Vercel runs several
+// servers that share no memory, and this way nobody's name or address stays on any of them.
 const TABLES = ['users', 'products', 'orders', 'order_items'];
 export async function visit(req, res) {
-  let id = /(?:^|; )visitor=([\w-]{36})(?:;|$)/.exec(req.headers.cookie)?.[1];
-  if (!id) res.setHeader('Set-Cookie', `visitor=${id = randomUUID()}; Path=/; HttpOnly; Secure; SameSite=Lax`);
-  const cache = getCache(), db = sqlite();
-  const saved = await cache.get(id);
-  if (saved) {
-    for (const [i, rows] of saved.entries()) for (const row of rows) {
+  const bad = () => { res.statusCode = 400; res.setHeader('Content-Type', 'application/json'); res.end('{}'); };
+  let sent = '', call;
+  for await (const chunk of req) if ((sent += chunk).length > 1e6) return bad();
+  try { call = JSON.parse(sent); } catch { return bad(); }
+  if (typeof call?.path !== 'string') return bad();
+
+  // Yesterday's shop is thrown away, or "today" would be empty.
+  const day = new Date().toDateString();
+  let db = sqlite();
+  try {
+    if (call.saved?.day !== day) throw new Error('Start over');
+    for (const [i, t] of TABLES.entries()) for (const row of call.saved.rows[i]) {
       const names = Object.keys(row);
-      await db.query(`INSERT INTO ${TABLES[i]} (${names}) VALUES (${names.map(() => '?')})`, Object.values(row));
+      // The browser can send anything: plain column names only, and no password hash that takes hours to check.
+      if (names.some((n) => !/^\w+$/.test(n)) || (row.password && !row.password.startsWith('$2b$10$'))) throw new Error('Not ours');
+      await db.query(`INSERT INTO ${t} (${names}) VALUES (${names.map(() => '?')})`, Object.values(row));
     }
-  } else await seed(db);
-  // The answer waits until a change is stored, so the next request sees it wherever it lands.
-  if (req.method !== 'GET') {
-    const end = res.end;
-    res.end = (...args) => {
-      Promise.all(TABLES.map((t) => db.query(`SELECT * FROM ${t}`))).then((rows) => cache.set(id, rows, { ttl: 86400 })).catch(console.error).finally(() => end.apply(res, args));
-      return res;
-    };
-  }
-  createApi({ ...db, secret: id })(req, res);
+  } catch { db = sqlite(); await seed(db); }
+
+  req.url = `/api${call.path}`;
+  req.method = String(call.method);
+  req.body = call.body;
+  const end = res.end;
+  res.end = (answer) => {
+    Promise.all(TABLES.map((t) => db.query(`SELECT * FROM ${t}`))).then((rows) => {
+      const out = JSON.stringify({ data: JSON.parse(answer), saved: req.method === 'GET' ? undefined : { day, rows } });
+      res.setHeader('Content-Length', Buffer.byteLength(out));
+      end.call(res, out);
+    });
+    return res;
+  };
+  createApi({ ...db, secret: 'demo' })(req, res);
 }
 
 if (import.meta.main) {
